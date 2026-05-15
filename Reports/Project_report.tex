@@ -1,0 +1,147 @@
+\documentclass[12pt, a4paper]{article}
+
+% --- PACHETE UTILE ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[romanian]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{xcolor}
+
+% --- CONFIGURARE PAGINĂ ---
+\geometry{
+    a4paper,
+    total={170mm,257mm},
+    left=20mm,
+    top=20mm,
+}
+
+% --- CONFIGURARE LISTINGS PENTRU COD ---
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+\lstset{style=mystyle}
+
+
+% --- TITLU ---
+\title{Generarea Procedurală a unui Oraș folosind L-Systems și Randare Instanțiată}
+\author{Zafiu Horia 334} % Schimbă cu numele tău
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+    Acest document prezintă implementarea unui sistem de generare procedurală a unui mediu urban tridimensional. Proiectul utilizează o serie de tehnici moderne de grafică pe calculator pentru a crea în mod dinamic o lume virtuală complexă, incluzând o rețea stradală, clădiri, teren și un cer atmosferic. Accentul este pus pe eficiența randării prin utilizarea instanțierii și pe complexitatea vizuală obținută prin shadere procedurale, eliminând necesitatea asset-urilor pre-create.
+\end{abstract}
+
+\section{Introducere}
+Scopul principal al proiectului a fost crearea de la zero a unei aplicații capabile să genereze un peisaj urban vast și variat la fiecare rulare. Spre deosebire de abordările tradiționale care se bazează pe modele 3D create manual, acest proiect explorează puterea algoritmilor procedurali pentru a construi întregul mediu, de la structura de bază a orașului până la detaliile fine ale texturilor.
+
+Arhitectura proiectului este modulară, separând logica de generare a datelor (L-System, managerul de clădiri) de motorul de randare (OpenGL, shadere, clase de randare).
+
+\section{Generarea Lumii Virtuale}
+
+\subsection{Rețeaua Stradală cu L-Systems}
+Fundația orașului este rețeaua de drumuri, generată folosind un Sistem Lindenmayer (L-System). Această metodă permite crearea de structuri complexe, asemănătoare celor naturale, prin aplicarea recursivă a unui set de reguli simple.
+
+Am pornit de la un axiomă care inițiază creșterea în patru direcții cardinale: \texttt{"[X][+X][++X][-X]"}. Regulile de producție definesc modul în care rețeaua se extinde:
+\begin{itemize}
+    \item \texttt{"X": "F[-X][+X]F[++X][--X]X"} - Această regulă complexă creează segmente de drum (\texttt{F}) și noi ramificații (\texttt{[-X]}, \texttt{[+X]}, etc.), generând un model de grilă urbană neregulată.
+    \item \texttt{"F": "FF"} - Extinde lungimea segmentelor de drum la fiecare iterație, permițând orașului să se întindă pe o suprafață mai mare.
+\end{itemize}
+La finalul procesului de generare a șirului, acesta este parcurs și interpretat pentru a genera o listă de segmente de linie 3D. Coordonata Y a fiecărui capăt de segment este calculată prin interogarea funcției de înălțime a terenului, asigurând astfel că drumurile urmăresc relieful.
+
+\subsection{Terenul Procedural}
+Terenul pe care este construit orașul este, de asemenea, generat procedural. Funcția \texttt{get\_height(x, z)} din fișierul \texttt{terrain\_manager.py} utilizează o combinație de funcții sinusoidale cu frecvențe și amplitudini diferite pentru a crea un peisaj natural, cu dealuri și văi line.
+\begin{lstlisting}[language=Python]
+def get_height(x, z):
+    wave1 = np.sin(x * 0.1) * 2.0
+    wave2 = np.cos(z * 0.15) * 1.5
+    wave3 = np.sin((x + z) * 0.05) * 1.0
+    return wave1 + wave2 + wave3
+\end{lstlisting}
+Această abordare este eficientă și deterministă, permițând obținerea aceleiași înălțimi pentru aceleași coordonate (x, z), o proprietate esențială pentru alinierea corectă a drumurilor și clădirilor.
+
+\subsection{Amplasarea Clădirilor și Zonarea}
+Clădirile sunt generate de-a lungul segmentelor de drum create de L-System. Pentru fiecare drum, algoritmul iterează din loc în loc și decide dacă să plaseze o clădire.
+
+O caracteristică importantă a implementării este sistemul de \textbf{zonare (zoning)} dinamic, bazat pe distanța față de centrul orașului (0,0).
+\begin{enumerate}
+    \item \textbf{Zona 1 (Central Business District):} Aproape de centru, densitatea este mare, generând clădiri înalte, de tip zgârie-nori.
+    \item \textbf{Zona 2 (Rezidențială):} La o distanță medie, se generează clădiri cu înălțime medie, asemănătoare blocurilor de locuințe.
+    \item \textbf{Zona 3 (Industrială/Suburbană):} La periferie, densitatea scade drastic, generând clădiri joase și late, de tip depozit sau casă.
+\end{enumerate}
+Pentru a preveni suprapunerea inestetică a clădirilor, am implementat un sistem simplu de "spatial hashing". Spațiul este împărțit într-o grilă virtuală, iar înainte de a plasa o clădire, se verifică dacă celula corespunzătoare (și cele învecinate) este deja ocupată.
+
+\section{Tehnici de Randare și Optimizare}
+
+\subsection{Randarea Instanțiată (Instanced Rendering)}
+Cea mai importantă tehnică de optimizare folosită în proiect este randarea instanțiată. În loc să emitem un apel de desenare (draw call) pentru fiecare dintre miile de clădiri, folosim o singură geometrie de bază (un cub) și o singură comandă \texttt{glDrawArraysInstanced}.
+
+GPU-ului i se trimit, pe lângă vertecșii cubului, două array-uri suplimentare:
+\begin{itemize}
+    \item Un array de matrici de transformare (\texttt{mat4}), fiecare matrice descriind poziția, rotația și scara unică a unei clădiri.
+    \item Un array de ID-uri de zonă (\texttt{float}), care comunică shader-ului tipul fiecărei clădiri.
+\end{itemize}
+Vertex shader-ul folosește apoi \texttt{gl\_InstanceID} pentru a prelua matricea și ID-ul corespunzătoare fiecărei instanțe, transformând cubul unitar în clădirea finală. Această abordare reduce dramatic comunicarea CPU-GPU și permite randarea unui număr uriaș de obiecte cu o performanță excelentă.
+
+\subsection{Detalii Vizuale prin Shadere Procedurale}
+Majoritatea detaliilor vizuale nu provin din texturi, ci sunt generate în timp real în fragment shadere.
+
+\subsubsection{Clădiri și Ferestre}
+Fragment shader-ul pentru clădiri colorează baza în funcție de ID-ul de zonă primit. Cel mai complex aspect este generarea procedurală a ferestrelor. Shader-ul detectează dacă un fragment se află pe o față laterală a cubului. Dacă da, calculează coordonate de texturare virtuale (\texttt{uv}) bazate pe poziția locală și scara clădirii. Aceste coordonate sunt folosite pentru a crea o grilă. Pentru fiecare celulă a grilei (o fereastră), se calculează un număr pseudo-aleatoriu folosind o funcție hash. Acest număr, care depinde de ID-ul ferestrei și de poziția clădirii, determină dacă fereastra este "aprinsă" sau "stinsă", creând un aspect vizual divers și realist pentru fațadele clădirilor pe timp de noapte.
+
+\subsubsection{Drumuri și Texturi}
+Drumurile sunt randate ca linii groase. Pentru a simula un drum cu trotuar, am folosit o tehnică de randare în două pase:
+\begin{enumerate}
+    \item Se randează o linie groasă (ex: 16 pixeli) de culoare gri-beton, simulând trotuarul.
+    \item Se randează peste ea o a doua linie, mai îngustă (ex: 10 pixeli), de culoare gri-asfalt.
+\end{enumerate}
+Fragment shader-ul adaugă detalii suplimentare folosind funcții de zgomot (noise), care simulează granulația asfaltului și a betonului, precum și marcajele rutiere intermitente.
+
+\subsubsection{Skybox Dinamic și Procedural}
+O altă particularitate a proiectului este skybox-ul complet procedural. În loc să folosim o textură statică (cubemap), cerul este desenat în întregime în fragment shader. Acesta generează un gradient de la albastru deschis la orizont la albastru închis la zenit. Peste acest gradient, se generează nori animați folosind o tehnică numită Fractional Brownian Motion (FBM), care combină mai multe straturi de zgomot 3D (noise) la frecvențe diferite. Prin animarea uneia dintre coordonatele zgomotului cu timpul, se obține un efect de nori care se mișcă pe cer.
+
+\section{Provocări Tehnice și Soluții}
+\subsection{Z-Fighting}
+Una dintre cele mai comune și frustrante probleme în grafica 3D este Z-fighting-ul. Acesta apare atunci când două sau mai multe poligoane sunt foarte apropiate sau coplanare, iar buffer-ul de adâncime (Z-buffer) al plăcii video nu are suficientă precizie pentru a determina în mod consistent care poligon este în față. Rezultatul este o pâlpâire inestetică a pixelilor între cele două suprafețe.
+
+În acest proiect, problema a apărut în două locuri principale:
+\begin{enumerate}
+    \item \textbf{Între drumuri și teren:} Deoarece drumurile sunt generate să urmărească suprafața terenului, segmentele lor sunt practic coplanare cu triunghiurile terenului de sub ele.
+    \item \textbf{Între asfalt și trotuar:} Deoarece ambele sunt randate folosind aceeași geometrie de bază (aceleași segmente de linie), ele sunt perfect coplanare.
+\end{enumerate}
+
+\textbf{Soluțiile adoptate:}
+\begin{itemize}
+    \item \textbf{Pentru teren/drumuri:} Cea mai simplă soluție a fost să "scufundăm" foarte puțin întreaga geometrie a terenului. În \texttt{terrain\_manager.py}, am adăugat un mic offset negativ (\texttt{y\_offset = -0.05}) la coordonata Y a fiecărui vertex al terenului. Acest decalaj este invizibil pentru ochiul uman, dar suficient pentru ca Z-buffer-ul să poată distinge clar între teren și drum, eliminând complet pâlpâirea.
+    \item \textbf{Pentru asfalt/trotuar:} Aici, un simplu offset nu era posibil. Am folosit o tehnică standard pentru acest tip de problemă, modificând funcția de testare a adâncimii. În mod normal, OpenGL folosește \texttt{GL\_LESS}, adică un fragment nou este desenat doar dacă este \textit{mai aproape} de cameră decât ce există deja în buffer. Pentru randarea drumurilor, am schimbat temporar funcția la \texttt{GL\_LEQUAL} (\texttt{glDepthFunc(GL\_LEQUAL)}). Acest lucru permite unui fragment nou să fie desenat dacă este mai aproape \textit{sau la aceeași adâncime}. Randând mai întâi trotuarul (linia lată) și apoi asfaltul (linia îngustă), \texttt{GL\_LEQUAL} garantează că fragmenții asfaltului vor suprascrie fragmenții trotuarului aflați la exact aceeași adâncime, rezultând o imagine curată și stabilă.
+\end{itemize}
+
+\section{Concluzii}
+Acest proiect demonstrează viabilitatea și puterea tehnicilor de generare procedurală în crearea de lumi virtuale complexe și performante. Prin combinarea L-Systemelor pentru structura macro, a algoritmilor de plasare pentru detalii și a shaderelor procedurale pentru micro-detalii, am reușit să construim un oraș dinamic și vizual interesant. Utilizarea randării instanțiate a fost crucială pentru a menține o rată de cadre ridicată, în ciuda numărului mare de obiecte de pe ecran. Provocările tehnice, precum Z-fighting-ul, au fost depășite prin aplicarea unor soluții specifice și bine-cunoscute în domeniul graficii pe calculator.
+
+\end{document}
